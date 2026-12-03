@@ -1,6 +1,6 @@
 /* TuAI Watch — browser edition (multi-camera).
  * Port of the Python alert engine: body tracking (MediaPipe Pose JS),
- * per-camera stillness monitors with rest zones, consciousness tests,
+ * per-camera stillness monitors, consciousness tests,
  * Telegram alerts. Multiple camera feeds render as a grid, each with its
  * own independent AI pipeline and labeled alerts.
  * Everything runs on-device in this browser. No server, no uploads
@@ -17,7 +17,6 @@ const DEFAULTS = {
   testDuration: 12,
   sceneInterval: 60,
   useSiren: true,
-  restZones: [],      // global: normalised 0..1 rectangles applied per camera
   cameras: [],        // [{name, mode, deviceId, relayUrl}]
 };
 function loadCfg() {
@@ -155,13 +154,6 @@ function analyseBody(lm, prev) {
   }
 
   return { present: true, posture, angle, centre, bbox, landmarks: smoothed, motion };
-}
-
-// ── rest zones ──────────────────────────────────────────────────────────────
-function inRestZone(centre) {
-  return CFG.restZones.some(z =>
-    centre && centre.x >= z.x && centre.x <= z.x + z.w &&
-            centre.y >= z.y && centre.y <= z.y + z.h);
 }
 
 function isNight() {
@@ -304,7 +296,7 @@ class CameraFeed {
     this.people = 0;
     this.fps = 0; this.fpsFrames = 0; this.fpsWindow = performance.now();
     this.lastPose = 0; this.lastDom = 0;
-    this.stillSince = null; this._stillWasInRest = false; this.inRestZone = false;
+    this.stillSince = null;
     this.abnormalSince = null;
     this.testStarted = null; this.testReason = ""; this.reactionFrames = 0;
     this.alerted = false; this.lastAlertAt = 0;
@@ -557,13 +549,10 @@ class CameraFeed {
 
     this.posture = body.posture;
     this.bodyAngle = body.angle;
-    this.inRestZone = inRestZone(body.centre);
 
     const moving = body.motion > 0.004;
     if (!moving) {
-      if (this.stillSince === null || this.inRestZone !== this._stillWasInRest)
-        this.stillSince = now;
-      this._stillWasInRest = this.inRestZone;
+      if (this.stillSince === null) this.stillSince = now;
     } else {
       this.stillSince = null;
     }
@@ -571,13 +560,13 @@ class CameraFeed {
     const threshold = night ? CFG.nightSeconds : CFG.stillSeconds;
 
     const abnormal = body.posture === "LYING" || body.posture === "BENT";
-    if (abnormal && !this.inRestZone) {
+    if (abnormal) {
       if (this.abnormalSince === null) this.abnormalSince = now;
     } else {
       this.abnormalSince = null;
     }
     const bentFor = this.abnormalSince ? (now - this.abnormalSince) / 1000 : 0;
-    const stillAlert = !this.inRestZone && !moving && stillFor >= threshold;
+    const stillAlert = !moving && stillFor >= threshold;
     const verdict = this.sceneVerdict;
 
     if (this.state === "ALERTED") {
@@ -594,13 +583,13 @@ class CameraFeed {
     let suspicious = false, reason = "";
     if (stillAlert) {
       suspicious = true;
-      reason = `Completely still for ${Math.floor(stillFor / 60)}m${Math.floor(stillFor % 60)}s outside any rest zone`;
-    } else if (body.posture === "LYING" && !this.inRestZone && bentFor >= 5) {
+      reason = `Completely still for ${Math.floor(stillFor / 60)}m${Math.floor(stillFor % 60)}s`;
+    } else if (body.posture === "LYING" && bentFor >= 5) {
       suspicious = true;
-      reason = `Body horizontal for ${Math.round(bentFor)}s (${Math.round(body.angle)}°) outside any rest zone`;
-    } else if (body.posture === "BENT" && !this.inRestZone && bentFor >= 15) {
+      reason = `Body horizontal for ${Math.round(bentFor)}s (${Math.round(body.angle)}°)`;
+    } else if (body.posture === "BENT" && bentFor >= 15) {
       suspicious = true;
-      reason = `Slumped posture held ${Math.round(bentFor)}s outside any rest zone`;
+      reason = `Slumped posture held ${Math.round(bentFor)}s`;
     }
 
     if (verdict && Date.now() - this.lastSceneCheck < 35000) {
@@ -620,11 +609,10 @@ class CameraFeed {
 
     if (suspicious) { this.beginTest(reason, verdict); return; }
 
-    if (this.inRestZone && !moving && body.posture !== "LYING") {
-      this.setState("SLEEPING", "Resting in a marked zone");
+    if (!moving && body.posture === "LYING") {
+      this.setState("SLEEPING", "Resting — lying down");
     } else {
-      this.setState("WATCHING", moving ? "" :
-        `Still for ${Math.floor(stillFor)}s` + (this.inRestZone ? " (rest zone)" : ""));
+      this.setState("WATCHING", moving ? "" : `Still for ${Math.floor(stillFor)}s`);
     }
   }
 
@@ -858,8 +846,8 @@ HARD RULES (never violate):
 - Respect her dignity: describe "a person lying on the floor", not "she is sprawled". Frame every judgement as "checking in", not surveillance.
 
 SLEEP vs FAINT:
-- Sleep is likely when: in a bed/rest zone, lying naturally, relaxed posture.
-- Faint/needs-check is likely when: sudden or unusual position, on the floor or in an unusual zone, unnatural posture, no sign of recovery.
+- Sleep is likely when: in a bed, lying naturally, relaxed posture.
+- Faint/needs-check is likely when: sudden or unusual position, on the floor, unnatural posture, no sign of recovery.
 - A person sitting still in a chair (TV, resting) is NOT a faint - use the chair exception and stay at OK or SUSPICIOUS, never EMERGENCY.
 - BEFORE answering EMERGENCY, actively verify the person NEEDS HELP. Run these checks and only answer EMERGENCY if the evidence is positive:
   1. POSITION: is the body somewhere a resting person would not choose? (floor, stairs, against furniture, half off a bed) Lying on a bed, sofa, bean bag, mattress or recliner is a CHOSEN resting place - never EMERGENCY by itself
@@ -875,7 +863,7 @@ Classify the scene as exactly one of:
 - "OK": visible and normal (sitting, standing, walking, watching TV...) or no person in view
 - "SLEEPING": asleep or resting in a normal resting place (bed, sofa, recliner)
 - "SUSPICIOUS": something looks wrong but may be innocent (slumped at a table, leaning oddly, motionless in an unusual posture or place)
-- "EMERGENCY": possible faint or fall - on the floor, half out of a bed, unnatural horizontal posture outside a rest zone, collapsed appearance
+- "EMERGENCY": possible faint or fall - on the floor, half out of a bed, unnatural horizontal posture, collapsed appearance
 
 Answer ONLY with JSON, no markdown:
 {"scene": "<max 12 words, dignified description of what you see>", "state": "OK|SLEEPING|SUSPICIOUS|EMERGENCY", "reason": "<max 15 words why>", "sleep_vs_faint": "sleep|faint|unclear"}`;
@@ -976,7 +964,6 @@ async function startAll() {
   $("btnStart").disabled = false;
   $("btnStop").disabled = false;
   $("btnAck").disabled = false;
-  $("btnZone").disabled = false;
   $("connPill").textContent = "● LIVE";
   $("connPill").style.color = "var(--good)";
   $("stateBanner").textContent = feeds.length
@@ -995,7 +982,6 @@ function stopAll() {
   $("btnStart").disabled = false;
   $("btnStop").disabled = true;
   $("btnAck").disabled = true;
-  $("btnZone").disabled = true;
   $("connPill").textContent = "● OFFLINE";
   $("connPill").style.color = "var(--dim)";
   $("stateBanner").textContent = "Idle — press Start watching";
@@ -1066,21 +1052,6 @@ $("btnAddCam").addEventListener("click", () => {
   renderCamConfigList();
   addFeed(CFG.cameras[CFG.cameras.length - 1], CFG.cameras.length - 1);
 });
-$("btnZone").addEventListener("click", () => {
-  // mark rest zone at centre of the first running feed's view
-  const feed = feeds.find(f => f.running);
-  const centre = feed?.bodies?.[0]?.centre || { x: 0.5, y: 0.5 };
-  CFG.restZones.push({
-    name: `rest ${CFG.restZones.length + 1}`,
-    x: Math.max(centre.x - 0.15, 0), y: Math.max(centre.y - 0.2, 0),
-    w: 0.3, h: 0.4,
-  });
-  saveCfg(CFG); CFG = loadCfg();
-  renderZones();
-});
-$("btnClearZones").addEventListener("click", () => {
-  CFG.restZones = []; saveCfg(CFG); CFG = loadCfg(); renderZones();
-});
 $("btnTestMsg").addEventListener("click", async () => {
   collectCfg();
   const ok = await sendTelegram("🧪 TuAI Watch test message — alerts are wired up.");
@@ -1105,17 +1076,6 @@ $("btnFetchChats").addEventListener("click", async () => {
     alert("Detected chat ids: " + CFG.chatIds.join(", "));
   } catch (e) { alert("Failed: " + e.message); }
 });
-$("btnClearZones").addEventListener("click", () => {
-  CFG.restZones = []; saveCfg(CFG); CFG = loadCfg(); renderZones();
-});
-
-function renderZones() {
-  const el = $("zoneList");
-  el.textContent = CFG.restZones.length
-    ? CFG.restZones.map(z => z.name).join(", ") + " — marked."
-    : "None marked yet.";
-}
-$("btnZone").addEventListener("click", () => {}); // handled above; keep id valid
 
 function collectCfg() {
   CFG.botToken = $("botToken").value;
@@ -1131,7 +1091,6 @@ function collectCfg() {
   $("testDuration").value = CFG.testDuration; $("testVal").textContent = CFG.testDuration;
   $("sceneInterval").value = CFG.sceneInterval;
   $("sceneVal").textContent = CFG.sceneInterval;
-  renderZones();
   renderCamConfigList();
   // build a grid tile for every configured camera
   CFG.cameras.forEach((cam, i) => addFeed(cam, i));
