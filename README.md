@@ -213,17 +213,6 @@ api/                Serverless scene-check proxy (Vercel) — hides API keys
 
 ---
 
-## Demo script for judges (2 minutes)
-
-1. **(0–15s)** "This is TuAI Watch — an AI guardian for my 90-year-old grandmother who lives alone and can't use any devices. Her family can't watch CCTV all day. The house itself checks on her."
-2. **(15–30s)** Point at the live feed. "An on-device pose network tracks her body, a stillness monitor learns her routine, and TuAI — Malaysia's own vision AI — checks the whole scene. The status line reads it live: *UPRIGHT 6°, watching*."
-3. **(30–60s)** Mark a rest zone over the sofa. "Still here means sleeping. Now watch me collapse outside the zone." Banner turns amber → orange. **Siren fires.** "The house is asking: are you okay?"
-4. **(60–80s)** React — wave at the camera. "I reacted, so it stands down. But if she couldn't answer…" Let the test expire.
-5. **(80–110s)** Phone buzzes with the Telegram alert: snapshot + *"no reaction detected — please call her now"*. "One snapshot leaves the house, only with a real alert. Her face never touches a cloud server."
-6. **(110–120s)** "No monthly fees, no wearables, nothing grandma has to wear, charge, or learn. The house just checks in."
-
----
-
 ## Honest limitations
 
 - **The monitor needs the body visible while the camera runs.** It cannot see breathing, apnoea, a face-down fall behind furniture, or someone who left the frame.
