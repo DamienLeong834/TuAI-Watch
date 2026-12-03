@@ -517,7 +517,10 @@ class CameraFeed {
       this.stillSince = null;
       this.abnormalSince = null;
       if (this.state === "TESTING") { this.runTest(null, now); return; }
-      if (this.state !== "ALERTED") this.setState("IDLE");
+      if (this.state === "ALERTED") return;
+      // stream is live, just no skeleton visible — distinct from offline
+      this.setState("WATCHING",
+        this.people === 0 ? "Live — no person detected" : "");
       return;
     }
 
@@ -745,8 +748,6 @@ class CameraFeed {
 
     // engine tick per body
     for (const b of this.bodies) this.engineTick(b, now);
-    if (!this.bodies.length && this.state !== "IDLE" && this.state !== "ALERTED")
-      this.setState("IDLE");
 
     this.drawHud();
   }
