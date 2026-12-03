@@ -1,9 +1,0 @@
-# TuAI Watch desktop app — tested on Python 3.12 (Windows).
-# MediaPipe pins to Python 3.9-3.12; use a 3.12 environment.
-opencv-python==4.11.0.86
-mediapipe==0.10.35
-numpy==2.2.6
-# Runs the bundled pose landmarker (models/pose_landmarker_lite.task).
-protobuf==4.25.3
-# Telegram family alerts.
-requests>=2.31
