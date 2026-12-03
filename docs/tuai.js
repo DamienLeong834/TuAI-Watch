@@ -337,6 +337,15 @@ class CameraFeed {
     this.relayImg = tile.querySelector(".cam-relay");
     this.hud = tile.querySelector(".cam-hud");
     this.hudCtx = this.hud.getContext("2d");
+    // clear the stale OFFLINE badge the moment a stream starts loading
+    this.relayImg.addEventListener("load", () => {
+      if (this.running && (this.state === "IDLE" || !this.state))
+        this.setState("WATCHING", "Stream connected.");
+    });
+    this.video.addEventListener("playing", () => {
+      if (this.running && (this.state === "IDLE" || !this.state))
+        this.setState("WATCHING", "Stream connected.");
+    });
     tile.querySelector(".cam-remove").addEventListener("click", () => removeFeed(this.index));
     tile.querySelector(".cam-flip").addEventListener("click", async () => {
       await this.flipCamera();
