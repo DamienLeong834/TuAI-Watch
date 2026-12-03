@@ -319,8 +319,20 @@ class CameraFeed {
       <div class="cam-head">
         <span class="cam-name">${this.name}</span>
         <span class="badge" id="badge-${this.index}">● OFFLINE</span>
-        <button class="cam-flip" data-idx="${this.index}" title="Flip front/back camera">🔄</button>
-        <button class="cam-remove" data-idx="${this.index}" title="Remove">✕</button>
+        <button class="cam-flip" data-idx="${this.index}" title="Flip front/back camera">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+            <polyline points="21 3 21 9 15 9"/>
+          </svg>
+        </button>
+        <button class="cam-remove" data-idx="${this.index}" title="Remove camera">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
       </div>
       <div class="cam-media">
         <video class="cam-video" autoplay muted playsinline style="display:none"></video>
