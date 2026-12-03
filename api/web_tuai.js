@@ -357,6 +357,16 @@ class CameraFeed {
     this.relayImg.src = "";
   }
 
+  // Accepts either a full stream URL (IP Webcam ".../video", MJPEG ".../stream.jpg",
+  // or any URL already ending in a stream path) or a relay base URL (gets /stream appended).
+  resolveStreamUrl() {
+    let url = this.relayUrl.trim().replace(/\/+$/, "");
+    if (/\/(video|stream|videofeed|mjpeg|stream\.jpg|mjpg)$/i.test(url)) {
+      return url + "?t=" + Date.now();
+    }
+    return url + "/stream?t=" + Date.now();
+  }
+
   async start() {
     if (this.mode === "cctv") {
       if (!this.relayUrl) {
@@ -364,7 +374,7 @@ class CameraFeed {
         logEvent("error", this.name, "No relay URL configured.");
         return false;
       }
-      this.relayImg.src = this.relayUrl + "/stream?t=" + Date.now();
+      this.relayImg.src = this.resolveStreamUrl();
       this.video.style.display = "none";
       this.relayImg.style.display = "block";
     } else {
