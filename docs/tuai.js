@@ -352,6 +352,7 @@ class CameraFeed {
     this.hudCtx = this.hud.getContext("2d");
     // clear the stale OFFLINE badge the moment a stream starts loading
     this.relayImg.addEventListener("load", () => {
+      this.relayImg._lastFrame = Date.now();
       if (this.running && (this.state === "IDLE" || !this.state))
         this.setState("WATCHING", "Stream connected.");
     });
@@ -506,6 +507,36 @@ class CameraFeed {
     const badge = this.tile.querySelector(".badge");
     badge.textContent = `● ${state}`;
     badge.style.color = color;
+  }
+
+  // badge must always reflect stream health, even if the engine stalled.
+  // Runs once a second from updateGlobalTiles.
+  refreshBadge() {
+    if (!this.tile || !this.running) return;
+    const badge = this.tile.querySelector(".badge");
+    let live = false;
+    if (this.mode === "cctv") {
+      // consider a MJPEG stream live if a frame arrived in the last 5s
+      live = this.relayImg.complete && this.relayImg.naturalWidth > 0 &&
+             (Date.now() - (this.relayImg._lastFrame || 0) < 5000);
+    } else {
+      live = this.video.readyState >= 2 && !this.video.paused;
+    }
+    if (!live) {
+      if (!badge.dataset.offline) {
+        badge.dataset.offline = "1";
+        badge.textContent = "● OFFLINE";
+        badge.style.color = "var(--dim)";
+        this.state = "IDLE";
+      }
+      return;
+    }
+    delete badge.dataset.offline;
+    // stream is live — never show OFFLINE; restore engine state if badge was stuck
+    if (badge.textContent.includes("OFFLINE")) {
+      this.setState(this.state === "IDLE" ? "WATCHING" : this.state,
+        "Stream connected.");
+    }
   }
 
   // ── per-camera engine tick (ported from engine.py) ──
@@ -904,6 +935,7 @@ function updateGlobalTiles(now) {
   for (const f of feeds) {
     const el = document.getElementById(`fps-${f.index}`);
     if (el) el.textContent = f.running ? `${Math.round(f.fps)} fps` : "";
+    f.refreshBadge();
   }
 }
 
