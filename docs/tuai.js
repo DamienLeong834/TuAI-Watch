@@ -342,6 +342,7 @@ class CameraFeed {
       <div class="cam-foot">
         <span class="cam-state">IDLE</span>
         <span class="cam-info">—</span>
+        <span class="cam-fps" id="fps-${this.index}">0 fps</span>
       </div>`;
     parent.appendChild(tile);
     this.tile = tile;
@@ -885,14 +886,24 @@ function globalLoop() {
 function updateGlobalTiles(now) {
   if (now - S.lastDom < 250) return;
   S.lastDom = now;
-  // fps tile shows the average across feeds
-  const totalFps = feeds.reduce((a, f) => a + f.fps, 0);
-  $("tileFps").textContent = Math.round(totalFps / Math.max(feeds.length, 1));
   // people detected across all feeds
   $("tilePeople").textContent = feeds.reduce((a, f) => a + f.people, 0);
   // active alerts
   $("tileAlerts").textContent = feeds.filter(f => f.state === "ALERTED").length;
   $("tileCameras").textContent = feeds.filter(f => f.running).length;
+  // session uptime (h:mm:ss or m:ss)
+  if (globalRunning && startAll.at) {
+    const s = Math.floor((now - startAll.at) / 1000);
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    $("tileActive").textContent = h > 0
+      ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`
+      : `${m}:${String(sec).padStart(2, "0")}`;
+  }
+  // per-camera fps in each tile footer
+  for (const f of feeds) {
+    const el = document.getElementById(`fps-${f.index}`);
+    if (el) el.textContent = f.running ? `${Math.round(f.fps)} fps` : "";
+  }
 }
 
 // ── session state S (compat with logEvent/alerts) ───────────────────────────
@@ -928,6 +939,7 @@ async function startAll() {
     }
   }
   globalRunning = true;
+  startAll.at = performance.now();
   $("btnStart").disabled = false;
   $("btnStop").disabled = false;
   $("btnAck").disabled = false;
@@ -944,7 +956,9 @@ async function startAll() {
 
 function stopAll() {
   globalRunning = false;
+  startAll.at = null;
   for (const feed of feeds) feed.stop();
+  $("tileActive").textContent = "0:00";
   $("btnStart").disabled = false;
   $("btnStop").disabled = true;
   $("btnAck").disabled = true;
