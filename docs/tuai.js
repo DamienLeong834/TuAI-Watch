@@ -374,7 +374,30 @@ class CameraFeed {
         logEvent("error", this.name, "No relay URL configured.");
         return false;
       }
-      this.relayImg.src = this.resolveStreamUrl();
+      // If no stream path was given, probe the common MJPEG endpoints and
+      // use the first one that responds (IP Webcam: /video, relay: /stream).
+      if (/\/(video|stream|videofeed|mjpeg|stream\.jpg|mjpg)$/i.test(
+            this.relayUrl.trim().replace(/\/+$/, ""))) {
+        this.relayImg.src = this.resolveStreamUrl();
+      } else {
+        const base = this.relayUrl.trim().replace(/\/+$/, "");
+        let found = null;
+        for (const path of ["/video", "/stream"]) {
+          try {
+            const probe = await fetch(base + path, { method: "GET", signal: AbortSignal.timeout(4000) });
+            if (probe.ok) { found = base + path; break; }
+          } catch (e) { /* next */ }
+        }
+        if (found) {
+          this.relayUrl = found;
+          this.relayImg.src = found + "?t=" + Date.now();
+        } else {
+          this.relayImg.src = base + "/stream?t=" + Date.now();
+        }
+      }
+      this.video.style.display = "none";
+      this.relayImg.style.display = "block";
+      this.setState("WATCHING", "Connecting to stream…");
       this.video.style.display = "none";
       this.relayImg.style.display = "block";
     } else {
@@ -864,6 +887,10 @@ async function startAll() {
     return;
   }
   collectCfg();
+  // rebuild every feed from current config so mode/URL changes take effect
+  for (const feed of feeds) feed.unmount();
+  feeds.length = 0;
+  CFG.cameras.forEach((cam, i) => addFeed(cam, i));
   for (const feed of feeds) await feed.start();
   globalRunning = true;
   $("btnStop").disabled = false;
