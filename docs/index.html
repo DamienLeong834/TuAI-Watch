@@ -188,6 +188,48 @@ button.wide{width:100%;margin-top:8px;padding:9px;font-size:12px;font-weight:600
   border-radius:9px;border:1px solid var(--line);background:var(--panel-2);color:var(--text);cursor:pointer}
 button.wide:hover{border-color:var(--line-2);background:var(--card3,#232326)}
 .state-dot{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:8px}
+
+/* ── mobile / tablet ─────────────────────────────────────────── */
+@media (max-width: 900px){
+  body{overflow:auto}
+  .app{height:auto;min-height:100vh;display:block}
+  header{position:sticky;top:0;z-index:20;height:54px;padding:0 14px;gap:10px}
+  .logo{font-size:13px;letter-spacing:.08em}
+  .logo-mark{height:28px}
+  .crumb{display:none}
+  .clock{font-size:11px}
+  .clock .dot{display:none}
+  .pill{margin-left:0 !important;font-size:11px}
+
+  .app-inner{display:block !important;height:auto !important}
+  main{padding:14px;gap:12px;overflow:visible}
+  aside{border-right:none;border-top:1px solid var(--line);padding:16px 14px 40px;overflow:visible}
+
+  .controls{gap:7px}
+  .chip{padding:7px 12px;font-size:11px}
+
+  .stats{grid-template-columns:repeat(2,1fr);gap:10px}
+  .stat{padding:12px 14px}
+  .stat .value{font-size:22px;margin-top:5px}
+  .stat .delta{display:none}
+
+  .row{gap:8px}
+  .btn{flex:1 1 auto;padding:12px 14px;font-size:13px;text-align:center}
+
+  .cam-grid{grid-template-columns:1fr;gap:12px}
+  .cam-tile .cam-media{aspect-ratio:4/3;max-height:none}
+  .cam-tile .cam-head{padding:7px 10px;gap:8px}
+  .cam-tile .cam-info{display:none}
+
+  /* controls stay reachable above the grid on small screens */
+  .row.controls-row{position:sticky;top:54px;z-index:15;
+    background:var(--bg);padding:10px 0;margin-bottom:-6px}
+}
+@media (max-width: 420px){
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .btn{font-size:12px;padding:11px 10px}
+  .chip{font-size:10px;padding:6px 10px}
+}
 </style>
 </head>
 <body>
@@ -237,7 +279,7 @@ button.wide:hover{border-color:var(--line-2);background:var(--card3,#232326)}
         </div>
       </div>
 
-      <div class="row">
+      <div class="row controls-row">
         <button class="btn teal" id="btnStart">▶ Start watching</button>
         <button class="btn" id="btnStop" disabled>■ Stop</button>
         <button class="btn" id="btnAck" disabled>✓ All clear</button>
