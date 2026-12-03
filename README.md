@@ -162,12 +162,13 @@ scene checks, so every visitor gets working AI without ever seeing the key.
 
 ---
 
-## 🖥️ The desktop edition (bonus)
+## 🖥️ The desktop edition (1:1 with the web app)
 
-`desktop/` holds the original PySide6 desktop app from the hackathon build — native
-RTSP with auto-reconnect, camera-shake compensation, Telegram alerts, and the same
-alert engine as a local Python package (`desktop/tuai/`). The **web app is the
-product**; the desktop edition is kept for completeness.
+The competition repo also ships a native PySide6 desktop edition with **the same
+features as this web app** — multi-camera grid, AI fact-check gates, consciousness
+test, Telegram alerts — plus desktop-only strengths: native RTSP (no relay needed),
+camera-shake compensation, Tapo siren/spotlight/PTZ controls, and a Gemini fallback
+behind ILMU Vision.
 
 ```
 desktop/
@@ -195,7 +196,7 @@ api/
   requirements.txt    requests only
 docs/                 Web edition source (index.html + tuai.js)
 rtsp_relay.py         RTSP → MJPEG relay for browser CCTV viewing (run at home)
-desktop/              PySide6 desktop edition (bonus; see above)
+desktop/              PySide6 desktop edition (1:1 web parity; see above)
 vercel.json           /api/scene rewrite
 requirements.txt      Root (Vercel build)
 ```
