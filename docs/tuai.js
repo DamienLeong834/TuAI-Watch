@@ -928,11 +928,7 @@ function renderCamConfigList() {
       </div>
       <button class="btn" data-remove="${i}" style="width:100%;margin-top:6px;padding:7px;font-size:11px">🗑 Remove</button>`;
     list.appendChild(div);
-    div.querySelector("[data-remove]").addEventListener("click", () => {
-      CFG.cameras.splice(i, 1);
-      saveCfg(CFG); CFG = loadCfg();
-      renderCamConfigList();
-    });
+    div.querySelector("[data-remove]").addEventListener("click", () => removeFeed(i));
     div.querySelectorAll("[data-field]").forEach(inp => {
       inp.addEventListener("input", () => {
         CFG.cameras[i][inp.dataset.field] = inp.value;
@@ -958,6 +954,7 @@ $("btnAddCam").addEventListener("click", () => {
   });
   saveCfg(CFG); CFG = loadCfg();
   renderCamConfigList();
+  addFeed(CFG.cameras[CFG.cameras.length - 1], CFG.cameras.length - 1);
 });
 $("btnZone").addEventListener("click", () => {
   // mark rest zone at centre of the first running feed's view
@@ -1026,6 +1023,8 @@ function collectCfg() {
   $("sceneVal").textContent = CFG.sceneInterval;
   renderZones();
   renderCamConfigList();
+  // build a grid tile for every configured camera
+  CFG.cameras.forEach((cam, i) => addFeed(cam, i));
 })();
 
 // sliders — live labels + cfg
