@@ -912,8 +912,23 @@ async function startAll() {
   for (const feed of feeds) feed.unmount();
   feeds.length = 0;
   CFG.cameras.forEach((cam, i) => addFeed(cam, i));
-  for (const feed of feeds) await feed.start();
+  // start each camera with a hard timeout so one stuck feed (unanswered
+  // permission prompt, dead relay) can never freeze the whole startup
+  let started = 0;
+  for (const feed of feeds) {
+    try {
+      const ok = await Promise.race([
+        feed.start(),
+        new Promise(res => setTimeout(() => res(false), 12000)),
+      ]);
+      if (ok) started++;
+      else logEvent("error", feed.name, "Camera failed or timed out — skipped.");
+    } catch (e) {
+      logEvent("error", feed.name, "Camera start error: " + e.message);
+    }
+  }
   globalRunning = true;
+  $("btnStart").disabled = false;
   $("btnStop").disabled = false;
   $("btnAck").disabled = false;
   $("btnZone").disabled = false;
