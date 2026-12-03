@@ -1025,6 +1025,13 @@ function collectCfg() {
   renderCamConfigList();
   // build a grid tile for every configured camera
   CFG.cameras.forEach((cam, i) => addFeed(cam, i));
+  // live clock in the header
+  const clockEl = $("clock");
+  const tickClock = () => {
+    clockEl.textContent = new Date().toLocaleTimeString([], { hour12: false });
+  };
+  tickClock();
+  setInterval(tickClock, 1000);
 })();
 
 // sliders — live labels + cfg
