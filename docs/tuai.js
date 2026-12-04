@@ -947,32 +947,80 @@ class CameraFeed {
       }
       if (!result) { this.drawHud(); return; }
       const rawBodies = (result.landmarks || []).map(lm =>
-        analyseBody(lm, this.matchPrev(lm)));
+        analyseBody(lm, this.matchPrev(lm))).filter(Boolean);
 
-      // nearest-centroid identity matching against previous frame
+      // ── robust multi-person tracking ──
+      // 1. GREEDY EXCLUSIVE matching: every raw body claims the nearest
+      //    previous track; each track can be claimed only ONCE (prevents
+      //    two people stealing one identity).
       const matched = [];
-      for (const raw of rawBodies) {
-        let best = null, bestD = 0.25;
-        for (const prev of this.bodies) {
-          const d = Math.hypot(raw.centre.x - prev.centre.x,
-                               raw.centre.y - prev.centre.y);
-          if (d < bestD) { best = prev; bestD = d; }
+      const claimed = new Set();
+      const candidates = [];
+      for (let ri = 0; ri < rawBodies.length; ri++) {
+        for (let ti = 0; ti < this.bodies.length; ti++) {
+          if (claimed.has(ti)) continue;
+          const d = Math.hypot(rawBodies[ri].centre.x - this.bodies[ti].centre.x,
+                               rawBodies[ri].centre.y - this.bodies[ti].centre.y);
+          if (d < 0.30) candidates.push({ ri, ti, d });
         }
-        matched.push({ raw, prev: best });
       }
-      // keep stable per-person state
-      const newBodies = matched.map(({ raw, prev }) => {
+      candidates.sort((a, b) => a.d - b.d);   // closest pairs first
+      const riToTrack = new Map();
+      for (const c of candidates) {
+        if (riToTrack.has(c.ri) || claimed.has(c.ti)) continue;
+        riToTrack.set(c.ri, c.ti);
+        claimed.add(c.ti);
+      }
+      // 2. carry per-track state for matched bodies
+      const newBodies = rawBodies.map((raw, ri) => {
         const b = { ...raw };
+        const ti = riToTrack.get(ri);
+        const prev = ti === undefined ? null : this.bodies[ti];
         if (prev) {
           b.angle = raw.angle === null ? prev.angle : raw.angle;
           b.stillSince = prev.stillSince;
           b.personId = prev.personId;
-        } else {
-          b.personId = CameraFeed.nextPersonId++;
+          prev._seen = now;                    // track matched this frame
         }
         return b;
       });
-      this.bodies = newBodies;
+      // 3. PRESENCE DEBOUNCE: a track that failed its gate this frame is
+      //    kept alive for up to 1.5s (person briefly occluded / low conf)
+      //    instead of vanishing instantly; a NEW body must be seen 3
+      //    consecutive analyses before it becomes a tracked person
+      //    (kills ghost detections).
+      for (const prev of this.bodies) {
+        if (prev._seen === now) continue;
+        prev._missed = (prev._missed || 0) + 1;
+        if (prev._missed <= 5 && !newBodies.some(b => b.personId === prev.personId)) {
+          const b = { ...prev, motion: 0, present: true };
+          b.landmarks = prev.landmarks;       // hold last known pose
+          newBodies.push(b);
+        }
+      }
+      for (const b of newBodies) {
+        if (b._isNew === undefined) {
+          const existing = this._trackHistory && this._trackHistory.get(b.centre.x.toFixed(2)
+            + "," + b.centre.y.toFixed(2));
+          b._isNew = !existing;
+        }
+      }
+      // new-body confirmation counter (3 consecutive analyses)
+      const confirmed = [];
+      for (const b of newBodies) {
+        if (b.personId !== undefined) { confirmed.push(b); continue; }
+        const key = b.centre.x.toFixed(2) + "," + b.centre.y.toFixed(2);
+        this._newCounts = this._newCounts || new Map();
+        const n = (this._newCounts.get(key) || 0) + 1;
+        this._newCounts.set(key, n);
+        if (n >= 3) {
+          b.personId = CameraFeed.nextPersonId++;
+          confirmed.push(b);
+        }
+      }
+      // prune stale new-count entries
+      if (this._newCounts.size > 12) this._newCounts.clear();
+      this.bodies = confirmed;
       const rawCount = (result.landmarks || []).length;
       if (rawCount > 0 && this.bodies.length === 0
           && now - (this._lastRejectLog || 0) > 5000) {
