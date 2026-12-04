@@ -68,7 +68,7 @@ async function initPose() {
         delegate: "GPU",
       },
       runningMode: "VIDEO",
-      numPoses: 4,
+      numPoses: 6,
       minPoseDetectionConfidence: 0.5,
       minPosePresenceConfidence: 0.5,
     });
@@ -87,7 +87,7 @@ function analyseBody(lm, prev) {
   const vis = i => (lm[i] && lm[i].visibility !== undefined ? lm[i].visibility : 1);
 
   const torsoIdx = [L_SHOULDER, R_SHOULDER, L_HIP, R_HIP];
-  if (torsoIdx.map(vis).filter(v => v > 0.5).length < 3) return null;
+  if (torsoIdx.map(vis).filter(v => v > 0.35).length < 3) return null;
 
   const sh = { x: (lm[L_SHOULDER].x + lm[R_SHOULDER].x) / 2,
                y: (lm[L_SHOULDER].y + lm[R_SHOULDER].y) / 2 };
@@ -95,7 +95,7 @@ function analyseBody(lm, prev) {
                y: (lm[L_HIP].y + lm[R_HIP].y) / 2 };
   const torsoLen = Math.hypot(sh.x - hp.x, sh.y - hp.y);
   const torsoW = Math.abs(lm[L_SHOULDER].x - lm[R_SHOULDER].x);
-  if (torsoLen < 0.02 || torsoLen / Math.max(torsoW, 1e-3) < 0.4) return null;
+  if (torsoLen < 0.008 || torsoLen / Math.max(torsoW, 1e-3) < 0.4) return null;
 
   const dx = sh.x - hp.x, dy = sh.y - hp.y;
   const len = Math.hypot(dx, dy);
