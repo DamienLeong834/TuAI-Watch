@@ -134,6 +134,16 @@ async def app(scope, receive, send):
         await send({"type": "http.response.body", "body": payload})
         return
 
+    if path.endswith("/debug"):
+        payload = json.dumps({"path": path, "method": scope["method"]}).encode()
+        await send({
+            "type": "http.response.start",
+            "status": 200,
+            "headers": [[b"content-type", b"application/json"]],
+        })
+        await send({"type": "http.response.body", "body": payload})
+        return
+
     # Vercel rewrites can deliver the path as /api/scene or the function's own
     # /api/index.py — accept any POST on this function that isn't a static file.
     is_scene_post = (scope["method"] == "POST"
