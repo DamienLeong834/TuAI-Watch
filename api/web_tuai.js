@@ -661,7 +661,17 @@ class CameraFeed {
       }
     }
 
-    if (suspicious) { this.beginAiGate(reason, verdict); return; }
+    if (suspicious) {
+      if (this._gateInFlight) return;  // verdict pending — don't re-fire
+      const key = reason.split(" for ")[0];
+      if (Date.now() < (this._aiClearCooldownUntil || 0)
+          && key === (this._aiClearKey || "")) {
+        // AI already cleared this exact trigger recently — stay quiet
+        this.setState("WATCHING", "AI fact-check recently cleared this trigger");
+        return;
+      }
+      this.beginAiGate(reason, verdict); return;
+    }
 
     if (!moving && body.posture === "LYING") {
       this.setState("SLEEPING", "Resting — lying down");
@@ -677,15 +687,21 @@ class CameraFeed {
   // If the AI confirms concern (SUSPICIOUS/EMERGENCY) or is unreachable,
   // the consciousness test proceeds as before.
   async beginAiGate(reason, verdict) {
+    if (this._gateInFlight) return;   // one gate at a time (web loop re-enters)
+    this._gateInFlight = true;
     this.state = "SUSPICIOUS";
     this.setState("SUSPICIOUS", `AI fact-check: ${reason}`);
     logEvent("ai_gate", this.name, `Verifying before alarming: ${reason}`);
 
     const verdictNow = await this.sceneCheckNow();
+    this._gateInFlight = false;
     if (verdictNow && ["OK", "SLEEPING"].includes(verdictNow.state)) {
       // AI saw a person calmly doing a normal activity — false alarm, stand down
       this.sceneVerdict = verdictNow;
-      this.stillSince = performance.now(); // restart the stillness window
+      // suppress the SAME trigger for 5 minutes instead of restarting the
+      // stillness window (which re-fired the gate every 10s in a loop)
+      this._aiClearCooldownUntil = Date.now() + 300000;
+      this._aiClearKey = reason.split(" for ")[0];
       this.setState("WATCHING", `AI fact-check: ${verdictNow.scene} — normal activity, no check needed`);
       logEvent("ai_cleared", this.name,
         `AI verified: ${verdictNow.scene} (${verdictNow.reason}) — person does not need help.`);
