@@ -533,29 +533,73 @@ class CameraFeed {
 
   // badge must always reflect stream health, even if the engine stalled.
   // Runs once a second from updateGlobalTiles.
+  // Staleness is detected by REAL pixel change: draw the current frame into
+  // a tiny 32x24 canvas and diff it against the previous sample. An MJPEG
+  // stream that stops sending parts keeps showing its last frame forever,
+  // which fools everything else (img.complete stays true, pose "succeeds"
+  // on the frozen frame, stillness timer climbs to hours). Pixel-diff is
+  // the only reliable "is this stream actually moving" test.
+  _stalenessCanvas = null;
+
+  checkStreamStaleness() {
+    if (this.mode !== "cctv") return true;
+    const img = this.relayImg;
+    if (!img || !img.complete || img.naturalWidth === 0) return false;
+    if (!this._stalenessCanvas) {
+      this._stalenessCanvas = document.createElement("canvas");
+      this._stalenessCanvas.width = 32;
+      this._stalenessCanvas.height = 24;
+    }
+    const c = this._stalenessCanvas;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    try {
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      const cur = ctx.getImageData(0, 0, c.width, c.height).data;
+      const prev = this._lastPixels;
+      this._lastPixels = cur.slice(0);
+      if (prev) {
+        let diff = 0;
+        for (let i = 0; i < cur.length; i += 4) {
+          diff += Math.abs(cur[i] - prev[i]);
+        }
+        const changed = diff / (cur.length / 4) > 1.0;  // avg per-pixel delta
+        if (changed) this.relayImg._lastFrame = Date.now();
+      } else {
+        this.relayImg._lastFrame = Date.now();
+      }
+    } catch (e) {
+      // tainted canvas — fall back to load-event freshness
+      return Date.now() - (this.relayImg._lastFrame || 0) < 15000;
+    }
+    return Date.now() - (this.relayImg._lastFrame || 0) < 10000;
+  }
+
   refreshBadge() {
     if (!this.tile || !this.running) return;
     const badge = this.tile.querySelector(".badge");
     let live = false;
     if (this.mode === "cctv") {
-      // a decoded frame with real dimensions proves the stream works;
-      // bootstrap freshness tracking even if load events were missed
-      if (this.relayImg.complete && this.relayImg.naturalWidth > 0) {
-        if (!this.relayImg._lastFrame) this.relayImg._lastFrame = Date.now();
-        // each successful pose/HUD tick also proves frames keep arriving
-        if (this.lastPose) this.relayImg._lastFrame = Date.now();
-      }
-      live = this.relayImg.complete && this.relayImg.naturalWidth > 0 &&
-             (Date.now() - (this.relayImg._lastFrame || 0) < 15000);
+      live = this.checkStreamStaleness();
     } else {
       live = this.video.readyState >= 2 && !this.video.paused;
     }
     if (!live) {
       if (!badge.dataset.offline) {
         badge.dataset.offline = "1";
-        badge.textContent = "● OFFLINE";
-        badge.style.color = "var(--dim)";
+        badge.textContent = "● STALLED";
+        badge.style.color = "var(--warn)";
         this.state = "IDLE";
+        // a frozen stream is NOT stillness — drop the tracked body, reset
+        // the timer (unseen time never counts), and force a reconnect
+        this.bodies = [];
+        this.people = 0;
+        this.stillSince = null;
+        const wait = Math.round((Date.now() - (this.relayImg._lastFrame || Date.now())) / 1000);
+        this.setState("IDLE", `Stream stalled ${wait}s — reconnecting…`);
+        logEvent("error", this.name, "MJPEG stream stalled — reloading stream.");
+        const url = this.relayImg.src;
+        this.relayImg.src = "";
+        setTimeout(() => { this.relayImg.src = url; }, 1500);
       }
       return;
     }
