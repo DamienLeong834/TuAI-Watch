@@ -902,7 +902,13 @@ class CameraFeed {
     const srcCanvas = this.captureFrame();
     if (poseLandmarker && srcCanvas && now - this.lastPose >= 66) {
       this.lastPose = now;
-      const result = poseLandmarker.detectForVideo(srcCanvas, now);
+      let result = null;
+      try {
+        result = poseLandmarker.detectForVideo(srcCanvas, now);
+      } catch (e) {
+        console.error("pose detection failed:", e);
+      }
+      if (!result) { this.drawHud(); return; }
       const rawBodies = (result.landmarks || []).map(lm =>
         analyseBody(lm, this.matchPrev(lm)));
 
@@ -930,6 +936,13 @@ class CameraFeed {
         return b;
       });
       this.bodies = newBodies;
+      const rawCount = (result.landmarks || []).length;
+      if (rawCount > 0 && this.bodies.length === 0
+          && now - (this._lastRejectLog || 0) > 5000) {
+        this._lastRejectLog = now;
+        console.warn(this.name, "pose(s) detected but rejected by analyseBody —",
+          "torso visibility/geometry gate");
+      }
       this.people = this.bodies.length;
     }
 
