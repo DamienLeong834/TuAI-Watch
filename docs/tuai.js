@@ -611,7 +611,7 @@ class CameraFeed {
     const verdict = this.sceneVerdict;
 
     if (this.state === "ALERTED") {
-      if (body.posture === "UPRIGHT" && body.motion > 0.004) {
+      if (body.posture === "UPRIGHT" && body.motion > 0.016) {
         this.alerted = false;
         this.setState("WATCHING", "Person upright and moving again.");
         logEvent("resolved", camName, "Person is upright and moving again.");
@@ -634,7 +634,7 @@ class CameraFeed {
     const aiSaysEmergency = verdictFresh && verdict.state === "EMERGENCY";
 
     if (aiSaysEmergency) {
-      if (body.motion > 0.004) {
+      if (body.motion > 0.016) {
         this.setState("WATCHING", `AI saw something concerning (${verdict.scene}) but the person is moving — conscious`);
         return;
       }
@@ -783,12 +783,28 @@ class CameraFeed {
     alarmBeep(2);
   }
 
+  // Reaction = PURPOSEFUL movement. A passed-out person still twitches; a
+  // conscious person sits up / turns / flails. So a reaction must be BOTH
+  // big (>= REACTION_MOTION, 4x the old bar) AND sustained (the running
+  // average over the last ~2s of the test stays above half the bar).
+  static REACTION_MOTION = 0.016;   // was 0.004 — twitches no longer qualify
+  static REACTION_WINDOW_S = 2.0;
+
   runTest(motion, now) {
     const elapsed = (performance.now() - this.testStarted) / 1000;
-    if (motion !== null && motion >= 0.004) this.reactionFrames++;
-    else this.reactionFrames = 0;
+    // running motion average across the test window
+    if (motion !== null && motion >= 0) {
+      this._testMotionSum = (this._testMotionSum || 0) + motion;
+      this._testMotionN = (this._testMotionN || 0) + 1;
+    }
+    const avg = this._testMotionN
+      ? this._testMotionSum / this._testMotionN : 0;
+    const sustained = this._testMotionN >= 8
+      && avg >= CameraFeed.REACTION_MOTION / 2;
+    const spike = motion !== null && motion >= CameraFeed.REACTION_MOTION;
 
-    if (this.reactionFrames >= 3 && elapsed >= 2) {
+    // clear ONLY on a big movement spike backed by sustained activity
+    if ((spike && sustained) || avg >= CameraFeed.REACTION_MOTION * 2) {
       this.testStarted = null;
       this.alerted = false;
       this.setState("WATCHING", "Responded to the check — all clear.");
