@@ -134,16 +134,6 @@ async def app(scope, receive, send):
         await send({"type": "http.response.body", "body": payload})
         return
 
-    if path.endswith("/debug"):
-        payload = json.dumps({"path": path, "method": scope["method"]}).encode()
-        await send({
-            "type": "http.response.start",
-            "status": 200,
-            "headers": [[b"content-type", b"application/json"]],
-        })
-        await send({"type": "http.response.body", "body": payload})
-        return
-
     # Vercel's rewrite delivers POST /api/scene with the *rewritten* path
     # /api/index.py — so accept ANY POST on this function. Static files are
     # already served above (GET only), so no POST can collide with them.
