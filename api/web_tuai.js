@@ -54,6 +54,7 @@ const $ = id => document.getElementById(id);
 
 // ── MediaPipe Pose (shared across feeds, multi-person) ──────────────────────
 let poseLandmarker = null;
+let poseFrameCounter = 0;  // monotonic timestamp for the shared landmarker
 
 async function initPose() {
   if (poseLandmarker) return true;
@@ -904,7 +905,11 @@ class CameraFeed {
       this.lastPose = now;
       let result = null;
       try {
-        result = poseLandmarker.detectForVideo(srcCanvas, now);
+        // shared landmarker across feeds: timestamps must be strictly
+        // increasing, and per-feed capture canvases alternate — derive a
+        // guaranteed-monotonic stamp from a global frame counter
+        poseFrameCounter += 1;
+        result = poseLandmarker.detectForVideo(srcCanvas, poseFrameCounter);
       } catch (e) {
         console.error("pose detection failed:", e);
       }
