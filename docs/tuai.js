@@ -69,8 +69,8 @@ async function initPose() {
       },
       runningMode: "VIDEO",
       numPoses: 6,
-      minPoseDetectionConfidence: 0.5,
-      minPosePresenceConfidence: 0.5,
+      minPoseDetectionConfidence: 0.35,
+      minPosePresenceConfidence: 0.35,
     });
     return true;
   } catch (err) {
@@ -95,7 +95,7 @@ function analyseBody(lm, prev) {
                y: (lm[L_HIP].y + lm[R_HIP].y) / 2 };
   const torsoLen = Math.hypot(sh.x - hp.x, sh.y - hp.y);
   const torsoW = Math.abs(lm[L_SHOULDER].x - lm[R_SHOULDER].x);
-  if (torsoLen < 0.008 || torsoLen / Math.max(torsoW, 1e-3) < 0.4) return null;
+  if (torsoLen < 0.005 || torsoLen / Math.max(torsoW, 1e-3) < 0.4) return null;
 
   const dx = sh.x - hp.x, dy = sh.y - hp.y;
   const len = Math.hypot(dx, dy);
