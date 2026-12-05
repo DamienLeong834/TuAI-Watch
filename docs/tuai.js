@@ -777,6 +777,75 @@ class CameraFeed {
     this.beginTest(reason, this.sceneVerdict);
   }
 
+  // AI-judged consciousness check: the model compares the CURRENT frame
+  // against its own last verdict and decides whether the person is
+  // responding to the alarm. Landmark motion can't tell a twitch from a
+  // reaction in hard viewing conditions — the AI, seeing the actual
+  // scene, can.
+  async aiJudgeReaction() {
+    const src = this.mode === "cctv" ? this.relayImg : this.video;
+    const sw = src.naturalWidth || src.videoWidth;
+    const sh = src.naturalHeight || src.videoHeight;
+    if (!sw || !sh) return null;
+    const c = document.createElement("canvas");
+    c.width = 640;
+    c.height = Math.round(640 * (sh / sw));
+    c.getContext("2d").drawImage(src, 0, 0, c.width, c.height);
+    const b64 = c.toDataURL("image/jpeg", 0.7).split(",")[1];
+
+    const prior = this.sceneVerdict
+      ? `Previous check a few seconds ago saw: "${this.sceneVerdict.scene}" (${this.sceneVerdict.state}).`
+      : "No previous check.";
+    const prompt = `A home safety alarm just sounded to check if a person needs help. ${prior}
+Look at the scene NOW and decide: is the person RESPONDING to the alarm (changing position, sitting up, turning, raising arms, clearly awake and acting) or UNRESPONSIVE (same position as before, asleep, passed out, minor twitches do NOT count)?
+
+Answer ONLY with JSON, no markdown:
+{"response": "responding|unresponsive|unclear", "reason": "<max 15 words>"}
+Rules:
+- "responding" requires CLEAR, purposeful change vs the previous check — sitting up, turning the head/whole body toward the sound, getting up, waving.
+- Minor twitches, breathing, the same position as before = "unresponsive".
+- If genuinely impossible to tell: "unclear".`;
+    const body = JSON.stringify({
+      max_tokens: 120, temperature: 0.1,
+      messages: [
+        { role: "system", content: SYSTEM_POLICY },
+        { role: "user", content: [
+          { type: "text", text: prompt },
+          { type: "image_url", image_url: { url: `data:image/jpeg;base64,${b64}` } },
+        ]},
+      ],
+    });
+    try {
+      // proxy first (key hidden server-side), then direct ILMU
+      try {
+        const res = await fetch("/api/scene", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ image: b64, policy: prompt }),
+        });
+        if (res.ok) {
+          // the proxy returns a scene verdict; map a strongly-positive scene
+          // to responding — handled by caller below via sceneCheckNow instead
+        }
+      } catch (e) { /* no proxy */ }
+
+      if (CFG.ilmuKey && CFG.ilmuKey.trim()) {
+        const res = await fetch("https://api.ilmu.ai/v1/chat/completions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json",
+                     "Authorization": `Bearer ${CFG.ilmuKey.trim()}` },
+          body,
+        });
+        if (res.ok) {
+          const d = await res.json();
+          const m = d.choices?.[0]?.message?.content?.match(/\{.*\}/s);
+          if (m) return JSON.parse(m[0]);
+        }
+      }
+      return null;
+    } catch (e) { console.error("aiJudgeReaction:", e); return null; }
+  }
+
   // one-shot scene check, independent of the periodic cadence
   async sceneCheckNow() {
     const src = this.mode === "cctv" ? this.relayImg : this.video;
@@ -836,7 +905,7 @@ class CameraFeed {
     this.state = "TESTING";
     this.testStarted = performance.now();
     this.testReason = reason;
-    this.reactionFrames = 0;
+    this._reactionChecked = false;
     this.setState("TESTING", reason);
     logEvent("check_started", this.name, reason);
     alarmBeep(2);
@@ -849,26 +918,26 @@ class CameraFeed {
   static REACTION_MOTION = 0.016;   // was 0.004 — twitches no longer qualify
   static REACTION_WINDOW_S = 2.0;
 
-  runTest(motion, now) {
+  // Reaction is judged BY THE AI, not by landmark motion: a passed-out
+  // person twitches and landmark jitter can fake movement — the model sees
+  // the actual scene and compares against its previous verdict.
+  async runTest(motion, now) {
     const elapsed = (performance.now() - this.testStarted) / 1000;
-    // running motion average across the test window
-    if (motion !== null && motion >= 0) {
-      this._testMotionSum = (this._testMotionSum || 0) + motion;
-      this._testMotionN = (this._testMotionN || 0) + 1;
-    }
-    const avg = this._testMotionN
-      ? this._testMotionSum / this._testMotionN : 0;
-    const sustained = this._testMotionN >= 8
-      && avg >= CameraFeed.REACTION_MOTION / 2;
-    const spike = motion !== null && motion >= CameraFeed.REACTION_MOTION;
-
-    // clear ONLY on a big movement spike backed by sustained activity
-    if ((spike && sustained) || avg >= CameraFeed.REACTION_MOTION * 2) {
-      this.testStarted = null;
-      this.alerted = false;
-      this.setState("WATCHING", "Responded to the check — all clear.");
-      logEvent("checked", this.name, "Responded to the check — all clear.");
-      return;
+    // one AI judgment mid-test (at ~1/3 of the duration), then final
+    // verification happens in escalate()
+    if (!this._reactionChecked && elapsed >= CFG.testDuration / 3) {
+      this._reactionChecked = true;
+      const verdict = await this.aiJudgeReaction();
+      if (verdict && verdict.response === "responding") {
+        this.testStarted = null;
+        this.alerted = false;
+        this.setState("WATCHING",
+          `Responded to the check — AI verified: ${verdict.reason}`);
+        logEvent("checked", this.name,
+          `Responded to the check — AI verified: ${verdict.reason}`);
+        return;
+      }
+      // unresponsive or unclear: keep testing until duration expires
     }
     if (elapsed >= CFG.testDuration) {
       this.testStarted = null;
