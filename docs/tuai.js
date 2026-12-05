@@ -562,8 +562,17 @@ class CameraFeed {
         for (let i = 0; i < cur.length; i += 4) {
           diff += Math.abs(cur[i] - prev[i]);
         }
-        const changed = diff / (cur.length / 4) > 1.0;  // avg per-pixel delta
-        if (changed) this.relayImg._lastFrame = Date.now();
+        // A dark/static scene can have sub-1.0 mean delta even while streaming
+        // (8-bit noise floor). Consider the frame "changed" above 0.25, and
+        // require TWO consecutive unchanged samples before calling it stalled
+        // (one false sample from sampling mid-blend must not reload the feed).
+        const changed = diff / (cur.length / 4) > 0.25;
+        if (changed) {
+          this.relayImg._lastFrame = Date.now();
+          this._unchangedSamples = 0;
+        } else {
+          this._unchangedSamples = (this._unchangedSamples || 0) + 1;
+        }
       } else {
         this.relayImg._lastFrame = Date.now();
       }
@@ -571,7 +580,10 @@ class CameraFeed {
       // tainted canvas — fall back to load-event freshness
       return Date.now() - (this.relayImg._lastFrame || 0) < 15000;
     }
-    return Date.now() - (this.relayImg._lastFrame || 0) < 10000;
+    // stalled only when: no "changed" sample for 10s AND 2+ consecutive
+    // unchanged pixel samples (runs 1/sec, so this is genuinely frozen)
+    const quietLong = Date.now() - (this.relayImg._lastFrame || 0) > 10000;
+    return !(quietLong && (this._unchangedSamples || 0) >= 2);
   }
 
   refreshBadge() {
@@ -597,9 +609,12 @@ class CameraFeed {
         const wait = Math.round((Date.now() - (this.relayImg._lastFrame || Date.now())) / 1000);
         this.setState("IDLE", `Stream stalled ${wait}s — reconnecting…`);
         logEvent("error", this.name, "MJPEG stream stalled — reloading stream.");
-        const url = this.relayImg.src;
-        this.relayImg.src = "";
-        setTimeout(() => { this.relayImg.src = url; }, 1500);
+        if (Date.now() - (this._lastReloadAt || 0) > 30000) {
+          this._lastReloadAt = Date.now();
+          const url = this.relayImg.src;
+          this.relayImg.src = "";
+          setTimeout(() => { this.relayImg.src = url; }, 1500);
+        }
       }
       return;
     }
